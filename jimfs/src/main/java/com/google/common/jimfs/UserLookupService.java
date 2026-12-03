@@ -75,11 +75,6 @@ final class UserLookupService extends UserPrincipalLookupService {
     }
 
     @Override
-    public final int hashCode() {
-      return name.hashCode();
-    }
-
-    @Override
     public final String toString() {
       return name;
     }
@@ -97,6 +92,11 @@ final class UserLookupService extends UserPrincipalLookupService {
       return obj instanceof JimfsUserPrincipal
           && getName().equals(((JimfsUserPrincipal) obj).getName());
     }
+
+    @Override
+    public int hashCode() {
+      return name.hashCode();
+    }
   }
 
   /** {@link GroupPrincipal} implementation. */
@@ -109,6 +109,11 @@ final class UserLookupService extends UserPrincipalLookupService {
     @Override
     public boolean equals(Object obj) {
       return obj instanceof JimfsGroupPrincipal && ((JimfsGroupPrincipal) obj).name.equals(name);
+    }
+
+    @Override
+    public int hashCode() {
+      return name.hashCode();
     }
   }
 }
