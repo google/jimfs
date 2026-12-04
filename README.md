@@ -4,8 +4,9 @@ Jimfs is an in-memory file system for Java 8 and above, implementing the
 [java.nio.file](https://docs.oracle.com/en/java/javase/26/docs/api/java.base/java/nio/file/package-summary.html)
 abstract file system APIs.
 
-[![Build Status](https://github.com/google/jimfs/workflows/CI/badge.svg?branch=master)](https://github.com/google/jimfs/actions)
-[![Maven Central](https://maven-badges.herokuapp.com/maven-central/com.google.jimfs/jimfs/badge.svg)](https://maven-badges.herokuapp.com/maven-central/com.google.jimfs/jimfs)
+[![CI Status](https://github.com/google/jimfs/actions/workflows/ci.yml/badge.svg)](https://github.com/google/jimfs/actions/workflows/ci.yml)
+[![Maven Central Version](https://img.shields.io/maven-central/v/com.google.jimfs/jimfs)](https://central.sonatype.com/artifact/com.google.jimfs/jimfs)
+[![Javadoc (SNAPSHOT)](https://img.shields.io/badge/Javadoc-SNAPSHOT-green)](https://google.github.io/jimfs/releases/snapshot/api/docs)
 
 ## Getting started
 
