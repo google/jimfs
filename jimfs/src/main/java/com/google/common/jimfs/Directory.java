@@ -17,11 +17,13 @@
 package com.google.common.jimfs;
 
 import com.google.common.annotations.VisibleForTesting;
-import com.google.common.collect.AbstractIterator;
 import com.google.common.collect.ImmutableSortedSet;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import java.nio.file.attribute.FileTime;
+import java.util.Collections;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -96,7 +98,7 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
   /** Returns the number of entries in this directory. */
   @VisibleForTesting
   int entryCount() {
-    return entryCount;
+    return entries.size();
   }
 
   /** Returns true if this directory has no entries other than those to itself and its parent. */
@@ -106,17 +108,7 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
 
   /** Returns the entry for the given name in this table or null if no such entry exists. */
   public @Nullable DirectoryEntry get(Name name) {
-    int index = bucketIndex(name, table.length);
-
-    DirectoryEntry entry = table[index];
-    while (entry != null) {
-      if (name.equals(entry.name())) {
-        return entry;
-      }
-
-      entry = entry.next;
-    }
-    return null;
+    return entries.get(name);
   }
 
   /**
@@ -173,21 +165,13 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
     return name == Name.SELF || name == Name.PARENT;
   }
 
-  // Simple hash table code to avoid allocation of Map.Entry objects when DirectoryEntry can
-  // serve the same purpose.
-
-  private static final int INITIAL_CAPACITY = 16;
-  private static final int INITIAL_RESIZE_THRESHOLD = (int) (INITIAL_CAPACITY * 0.75);
-
-  private DirectoryEntry[] table = new DirectoryEntry[INITIAL_CAPACITY];
-  private int resizeThreshold = INITIAL_RESIZE_THRESHOLD;
-
-  private int entryCount;
-
-  /** Returns the index of the bucket in the array where an entry for the given name should go. */
-  private static int bucketIndex(Name name, int tableLength) {
-    return name.hashCode() & (tableLength - 1);
-  }
+  /**
+   * The entries in this directory by name, in the order in which their names were first added.
+   *
+   * <p>{@link Name} implements {@code Comparable}, which lets the map keep the time to find an
+   * entry from growing in proportion to the number of entries whose names have the same hash code.
+   */
+  private final Map<Name, DirectoryEntry> entries = new LinkedHashMap<>();
 
   /**
    * Adds the given entry to the directory.
@@ -205,47 +189,10 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
    * entry with the same name should be overwritten or an exception should be thrown.
    */
   private void put(DirectoryEntry entry, boolean overwriteExisting) {
-    int index = bucketIndex(entry.name(), table.length);
-
-    // find the place the new entry should go, ensuring an entry with the same name doesn't already
-    // exist along the way
-    DirectoryEntry prev = null;
-    DirectoryEntry curr = table[index];
-    while (curr != null) {
-      if (curr.name().equals(entry.name())) {
-        if (overwriteExisting) {
-          // just replace the existing entry; no need to expand, and entryCount doesn't change
-          if (prev != null) {
-            prev.next = entry;
-          } else {
-            table[index] = entry;
-          }
-          entry.next = curr.next;
-          curr.next = null;
-          entry.file().incrementLinkCount();
-          return;
-        } else {
-          throw new IllegalArgumentException("entry '" + entry.name() + "' already exists");
-        }
-      }
-
-      prev = curr;
-      curr = curr.next;
-    }
-
-    entryCount++;
-    if (expandIfNeeded()) {
-      // if the table was expanded, the index/entry we found is no longer applicable, so just add
-      // the entry normally
-      index = bucketIndex(entry.name(), table.length);
-      addToBucket(index, table, entry);
-    } else {
-      // otherwise, we just can use the index/entry we found
-      if (prev != null) {
-        prev.next = entry;
-      } else {
-        table[index] = entry;
-      }
+    if (overwriteExisting) {
+      entries.put(entry.name(), entry);
+    } else if (entries.putIfAbsent(entry.name(), entry) != null) {
+      throw new IllegalArgumentException("entry '" + entry.name() + "' already exists");
     }
 
     entry.file().incrementLinkCount();
@@ -259,46 +206,6 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
     put(entry, true);
   }
 
-  private boolean expandIfNeeded() {
-    if (entryCount <= resizeThreshold) {
-      return false;
-    }
-
-    DirectoryEntry[] newTable = new DirectoryEntry[table.length << 1];
-
-    // redistribute all current entries in the new table
-    for (DirectoryEntry entry : table) {
-      while (entry != null) {
-        int index = bucketIndex(entry.name(), newTable.length);
-        addToBucket(index, newTable, entry);
-        DirectoryEntry next = entry.next;
-        // set entry.next to null; it's always the last entry in its bucket after being added
-        entry.next = null;
-        entry = next;
-      }
-    }
-
-    this.table = newTable;
-    resizeThreshold <<= 1;
-    return true;
-  }
-
-  private static void addToBucket(
-      int bucketIndex, DirectoryEntry[] table, DirectoryEntry entryToAdd) {
-    DirectoryEntry prev = null;
-    DirectoryEntry existing = table[bucketIndex];
-    while (existing != null) {
-      prev = existing;
-      existing = existing.next;
-    }
-
-    if (prev != null) {
-      prev.next = entryToAdd;
-    } else {
-      table[bucketIndex] = entryToAdd;
-    }
-  }
-
   /**
    * Removes and returns the entry for the given name from the directory.
    *
@@ -307,49 +214,17 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
   @CanIgnoreReturnValue
   @VisibleForTesting
   DirectoryEntry remove(Name name) {
-    int index = bucketIndex(name, table.length);
-
-    DirectoryEntry prev = null;
-    DirectoryEntry entry = table[index];
-    while (entry != null) {
-      if (name.equals(entry.name())) {
-        if (prev != null) {
-          prev.next = entry.next;
-        } else {
-          table[index] = entry.next;
-        }
-
-        entry.next = null;
-        entryCount--;
-        entry.file().decrementLinkCount();
-        return entry;
-      }
-
-      prev = entry;
-      entry = entry.next;
+    DirectoryEntry entry = entries.remove(name);
+    if (entry == null) {
+      throw new IllegalArgumentException("no entry matching '" + name + "' in this directory");
     }
 
-    throw new IllegalArgumentException("no entry matching '" + name + "' in this directory");
+    entry.file().decrementLinkCount();
+    return entry;
   }
 
   @Override
   public Iterator<DirectoryEntry> iterator() {
-    return new AbstractIterator<DirectoryEntry>() {
-      int index;
-      @Nullable DirectoryEntry entry;
-
-      @Override
-      protected DirectoryEntry computeNext() {
-        if (entry != null) {
-          entry = entry.next;
-        }
-
-        while (entry == null && index < table.length) {
-          entry = table[index++];
-        }
-
-        return entry != null ? entry : endOfData();
-      }
-    };
+    return Collections.unmodifiableCollection(entries.values()).iterator();
   }
 }

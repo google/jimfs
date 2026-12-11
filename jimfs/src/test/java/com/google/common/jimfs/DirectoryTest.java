@@ -26,7 +26,9 @@ import com.google.common.base.Functions;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.ImmutableSortedSet;
 import com.google.common.collect.Iterables;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.Before;
@@ -333,6 +335,56 @@ public class DirectoryTest {
     for (DirectoryEntry expected : entriesInDir) {
       assertThat(dir.get(expected.name())).isEqualTo(expected);
     }
+  }
+
+  @Test
+  public void testIterationOrder_isOrderInWhichNamesWereAdded() {
+    dir.put(entry("b"));
+    dir.put(entry("a"));
+    dir.put(entry("c"));
+    dir.remove(Name.simple("a"));
+    dir.put(entry("a"));
+
+    assertThat(dir)
+        .containsExactly(
+            new DirectoryEntry(dir, Name.SELF, dir),
+            new DirectoryEntry(dir, Name.PARENT, root),
+            entry("b"),
+            entry("c"),
+            entry("a"))
+        .inOrder();
+  }
+
+  @Test
+  public void testManyNamesWithSameHashCode() {
+    // "Aa" and "BB" have the same hash code, so all strings made up of the same number of them do
+    // too. With this many names, this test takes a very long time if the time to add or find one
+    // entry grows in proportion to the number of entries whose names have the same hash code.
+    int partsPerName = 17;
+    List<Name> names = new ArrayList<>();
+    for (int i = 0; i < (1 << partsPerName); i++) {
+      StringBuilder builder = new StringBuilder();
+      for (int part = 0; part < partsPerName; part++) {
+        builder.append((i & (1 << part)) == 0 ? "Aa" : "BB");
+      }
+      names.add(Name.simple(builder.toString()));
+    }
+    assertThat(names.get(1).hashCode()).isEqualTo(names.get(0).hashCode());
+    assertThat(Iterables.getLast(names).hashCode()).isEqualTo(names.get(0).hashCode());
+
+    for (Name name : names) {
+      dir.put(new DirectoryEntry(dir, name, a));
+    }
+    assertThat(dir.entryCount()).isEqualTo(names.size() + 2);
+
+    for (Name name : names) {
+      assertThat(dir.get(name).name()).isEqualTo(name);
+    }
+
+    for (Name name : names) {
+      dir.remove(name);
+    }
+    assertThat(dir.isEmpty()).isTrue();
   }
 
   private DirectoryEntry entry(String name) {

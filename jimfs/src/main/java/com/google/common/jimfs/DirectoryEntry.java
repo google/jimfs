@@ -43,8 +43,6 @@ final class DirectoryEntry {
 
   private final @Nullable File file;
 
-  @Nullable DirectoryEntry next; // for use in Directory
-
   DirectoryEntry(Directory directory, Name name, @Nullable File file) {
     this.directory = checkNotNull(directory);
     this.name = checkNotNull(name);

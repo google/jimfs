@@ -38,4 +38,12 @@ public class NameTest {
 
     assertThat(Name.create("a", "b").toString()).isEqualTo("a");
   }
+
+  @Test
+  public void testCompareTo_usesCanonicalForm() {
+    assertThat(Name.create("FOO", "foo"))
+        .isEquivalentAccordingToCompareTo(Name.create("foo", "foo"));
+    assertThat(Name.create("B", "a")).isLessThan(Name.create("A", "b"));
+    assertThat(Name.create("A", "b")).isGreaterThan(Name.create("B", "a"));
+  }
 }
