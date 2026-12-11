@@ -48,9 +48,6 @@ final class WindowsPathType extends PathType {
   //   working directory. For every other root, the root itself is the working directory.
   private static final Pattern WORKING_DIR_WITH_DRIVE = Pattern.compile("^[a-zA-Z]:([^\\\\].*)?$");
 
-  /** Pattern for matching trailing spaces in file names. */
-  private static final Pattern TRAILING_SPACES = Pattern.compile("[ ]+(\\\\|$)");
-
   private WindowsPathType() {
     super(true, '\\', '/');
   }
@@ -88,9 +85,9 @@ final class WindowsPathType extends PathType {
       }
     }
 
-    Matcher trailingSpaceMatcher = TRAILING_SPACES.matcher(path);
-    if (trailingSpaceMatcher.find()) {
-      throw new InvalidPathException(original, "Trailing char < >", trailingSpaceMatcher.start());
+    int trailingSpacesIndex = indexOfTrailingSpaces(path);
+    if (trailingSpacesIndex != -1) {
+      throw new InvalidPathException(original, "Trailing char < >", trailingSpacesIndex);
     }
 
     if (root != null) {
@@ -102,6 +99,27 @@ final class WindowsPathType extends PathType {
     }
 
     return new ParseResult(root, splitter().split(path));
+  }
+
+  /**
+   * Returns the index of the first run of spaces in the given path that is at the end of a name
+   * (that is, followed by a separator or by the end of the path), or -1 if there is none.
+   */
+  private static int indexOfTrailingSpaces(String path) {
+    int spacesStart = -1; // start of the run of spaces that ends just before i, or -1 if none
+    for (int i = 0; i < path.length(); i++) {
+      char c = path.charAt(i);
+      if (c == ' ') {
+        if (spacesStart == -1) {
+          spacesStart = i;
+        }
+      } else if (c == '\\' && spacesStart != -1) {
+        return spacesStart;
+      } else {
+        spacesStart = -1;
+      }
+    }
+    return spacesStart;
   }
 
   /** Pattern for matching UNC \\host\share root syntax. */
