@@ -2295,6 +2295,20 @@ public class JimfsUnixLikeFileSystemTest extends AbstractJimfsIntegrationTest {
     // closing channel does not change times
     tester.assertAccessTimeDidNotChange();
     tester.assertModifiedTimeDidNotChange();
+
+    Uninterruptibles.sleepUninterruptibly(1, MILLISECONDS);
+    try (FileChannel channel = FileChannel.open(foo, WRITE, TRUNCATE_EXISTING)) {
+      // opening WRITE channel with TRUNCATE_EXISTING does change modified time
+      tester.assertAccessTimeDidNotChange();
+      tester.assertModifiedTimeChanged();
+    }
+
+    Uninterruptibles.sleepUninterruptibly(1, MILLISECONDS);
+    Files.write(foo, new byte[0]);
+
+    // replacing the file's content with nothing changes modified time
+    tester.assertAccessTimeDidNotChange();
+    tester.assertModifiedTimeChanged();
   }
 
   @Test
