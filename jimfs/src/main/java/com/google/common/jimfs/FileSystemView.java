@@ -353,11 +353,12 @@ final class FileSystemView {
    * Opens the given regular file with the given options, truncating it if necessary and
    * incrementing its open count. Returns the given file.
    */
-  private static RegularFile open(RegularFile file, Set<OpenOption> options) {
+  private RegularFile open(RegularFile file, Set<OpenOption> options) {
     if (options.contains(TRUNCATE_EXISTING) && options.contains(WRITE)) {
       file.writeLock().lock();
       try {
         file.truncate(0);
+        file.setLastModifiedTime(now());
       } finally {
         file.writeLock().unlock();
       }
