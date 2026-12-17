@@ -44,6 +44,25 @@ final class GlobToRegex {
    * [!a-z]   = [[^/]&&[^a-z]]
    * {a,b,c}  = (a|b|c)
    * }</pre>
+   *
+   * <p>When a {@code *} is followed by another {@code *} or by a {@code **}, it and the text up to
+   * that next wildcard are instead converted to a form that the regex engine doesn't backtrack
+   * into. The same applies to a {@code **} that is followed by another {@code **}:
+   *
+   * <pre>{@code
+   * *a*b       = (?>[^/]*?a)[^/]*b
+   * **a**b     = (?>.*?a).*b
+   * }</pre>
+   *
+   * <p>This keeps the time to match a path from growing rapidly with the number of wildcards in the
+   * glob. It applies only when there is no <code>{}</code> group between the two wildcards and,
+   * inside a <code>{}</code> group, only when both wildcards are in the same alternative. For
+   * example, the first {@code *} in <code>*a{b,c}*d</code> is converted in the basic way.
+   *
+   * <p>The converted form matches the same paths as the basic one, except for some paths that
+   * contain a line terminator. The regex for {@code **} doesn't match line terminators, so when a
+   * wildcard is followed by a {@code **}, the {@code **} can't always match what the earlier
+   * wildcard is made to leave for it. For example, {@code *a**} doesn't match {@code "a\na"}.
    */
   public static String toRegex(String glob, String separators) {
     return new GlobToRegex(glob, separators).convert();
@@ -59,6 +78,37 @@ final class GlobToRegex {
   private final StringBuilder builder = new StringBuilder();
   private final Deque<State> states = new ArrayDeque<>();
   private int index;
+
+  /*
+   * A * or ** is "pending" from when it's appended until we know what follows it in the same glob
+   * or the same alternative of a {} group. If another wildcard that can match everything the
+   * pending one can match follows it there, the pending wildcard and the text after it are
+   * rewritten as an atomic group with a reluctant quantifier: (?>[^/]*?text).
+   *
+   * That group matches the text at the first place it can and then never tries a later place.
+   * Trying a later place can't help: the characters that would be skipped by matching the text
+   * later can be matched by the wildcard that follows instead. (A ** followed by a * is left alone,
+   * since the * can't match separators that the ** would have skipped.)
+   *
+   * The one exception is line terminators when the wildcard that follows is a **. The regex for *
+   * and for ? matches them but the regex for ** doesn't, so a path that contains one can fail to
+   * match where it would have matched without the rewriting.
+   *
+   * The positions are indices into builder, or -1 when there's no pending wildcard of that kind.
+   * A pending * always comes after any pending ** in builder.
+   */
+
+  /** Index of the start of the regex for the pending {@code *}. */
+  private int pendingStarStart = -1;
+
+  /** Index just after the regex for the pending {@code *}. */
+  private int pendingStarEnd = -1;
+
+  /** Index of the start of the regex for the pending {@code **}. */
+  private int pendingStarStarStart = -1;
+
+  /** Index just after the regex for the pending {@code **}. */
+  private int pendingStarStarEnd = -1;
 
   private GlobToRegex(String glob, String separators) {
     this.glob = checkNotNull(glob);
@@ -153,13 +203,75 @@ final class GlobToRegex {
 
   /** Appends the regex form of the glob * character. */
   private void appendStar() {
+    if (pendingStarStarEnd == builder.length()) {
+      // This * directly follows a **, which already matches everything that the two together can
+      // other than line terminators (which the regex for ** doesn't match).
+      return;
+    }
+    closePendingStar();
+    pendingStarStart = builder.length();
     appendNonSeparator();
     builder.append('*');
+    pendingStarEnd = builder.length();
   }
 
   /** Appends the regex form of the glob ** pattern. */
   private void appendStarStar() {
+    if (pendingStarStarEnd == builder.length()) {
+      // This ** directly follows another **.
+      return;
+    }
+    // Close the * first: it comes after the ** in builder, so rewriting it doesn't move the **.
+    closePendingStar();
+    closePendingStarStar();
+    pendingStarStarStart = builder.length();
     builder.append(".*");
+    pendingStarStarEnd = builder.length();
+  }
+
+  /**
+   * Rewrites the pending {@code *}, if any, and the text after it as an atomic group. Called when
+   * another wildcard is about to be appended.
+   */
+  private void closePendingStar() {
+    if (pendingStarStart != -1 && pendingStarEnd < builder.length()) {
+      makeAtomic(pendingStarStart, pendingStarEnd);
+    }
+    pendingStarStart = -1;
+    pendingStarEnd = -1;
+  }
+
+  /**
+   * Rewrites the pending {@code **}, if any, and the text after it as an atomic group. Called when
+   * another {@code **} is about to be appended.
+   */
+  private void closePendingStarStar() {
+    if (pendingStarStarStart != -1 && pendingStarStarEnd < builder.length()) {
+      makeAtomic(pendingStarStarStart, pendingStarStarEnd);
+    }
+    pendingStarStarStart = -1;
+    pendingStarStarEnd = -1;
+  }
+
+  /**
+   * Rewrites the regex {@code XY}, where {@code X} is the wildcard in {@code builder} from {@code
+   * wildcardStart} to {@code wildcardEnd} and {@code Y} is everything after it, as {@code (?>X?Y)}.
+   */
+  private void makeAtomic(int wildcardStart, int wildcardEnd) {
+    builder.insert(wildcardEnd, '?');
+    builder.insert(wildcardStart, "(?>");
+    builder.append(')');
+  }
+
+  /**
+   * Forgets the pending wildcards, leaving them as they are. Called at the boundaries of a {} group
+   * and of its alternatives.
+   */
+  private void clearPendingWildcards() {
+    pendingStarStart = -1;
+    pendingStarEnd = -1;
+    pendingStarStarStart = -1;
+    pendingStarStarEnd = -1;
   }
 
   /** Appends the regex form of the start of a glob [] section. */
@@ -186,16 +298,19 @@ final class GlobToRegex {
 
   /** Appends the regex form of the start of a glob {} section. */
   private void appendCurlyBraceStart() {
+    clearPendingWildcards();
     builder.append('(');
   }
 
   /** Appends the regex form of the separator (,) within a glob {} section. */
   private void appendSubpatternSeparator() {
+    clearPendingWildcards();
     builder.append('|');
   }
 
   /** Appends the regex form of the end of a glob {} section. */
   private void appendCurlyBraceEnd() {
+    clearPendingWildcards();
     builder.append(')');
   }
 
