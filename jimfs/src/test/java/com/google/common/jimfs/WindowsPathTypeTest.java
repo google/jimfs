@@ -23,6 +23,7 @@ import static com.google.common.jimfs.PathTypeTest.fileSystemUri;
 import static com.google.common.truth.Truth.assertThat;
 import static org.junit.Assert.assertThrows;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableList;
 import java.net.URI;
 import java.nio.file.InvalidPathException;
@@ -108,6 +109,34 @@ public class WindowsPathTypeTest {
     assertThrows(InvalidPathException.class, () -> windows().parsePath("foo "));
 
     assertThrows(InvalidPathException.class, () -> windows().parsePath("foo \\bar"));
+  }
+
+  @Test
+  public void testWindows_trailingSpaces_indexIsStartOfTrailingSpaces() {
+    InvalidPathException expected =
+        assertThrows(InvalidPathException.class, () -> windows().parsePath("foo   "));
+    assertThat(expected.getReason()).isEqualTo("Trailing char < >");
+    assertThat(expected.getIndex()).isEqualTo(3);
+
+    expected = assertThrows(InvalidPathException.class, () -> windows().parsePath("C:\\a b  \\c"));
+    assertThat(expected.getIndex()).isEqualTo(6);
+
+    expected = assertThrows(InvalidPathException.class, () -> windows().parsePath("a b\\c d "));
+    assertThat(expected.getIndex()).isEqualTo(7);
+  }
+
+  @Test
+  public void testWindows_spacesInsideName_allowed() {
+    assertParseResult(windows().parsePath("a  b\\c d"), null, "a  b", "c d");
+    assertParseResult(windows().parsePath(" a\\ b"), null, " a", " b");
+  }
+
+  @Test
+  public void testWindows_longRunOfSpacesInsideName() {
+    // Parsing takes time linear in the length of the path, so this finishes quickly even though
+    // the name is very long.
+    String name = "a" + Strings.repeat(" ", 1_000_000) + "b";
+    assertParseResult(windows().parsePath(name + "\\foo"), null, name, "foo");
   }
 
   @Test

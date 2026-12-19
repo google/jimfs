@@ -93,6 +93,35 @@ public abstract class AbstractGlobMatcherTest extends AbstractPathMatcherTest {
   }
 
   @Test
+  public void testMatching_multipleStars() {
+    assertThat("*a*b")
+        .matches("ab", "aab", "abab", "xaxb", "aabb")
+        .doesNotMatch("ba", "aba", "a/b", "b");
+    assertThat("*a*a*").matches("aa", "aaa", "xaxax").doesNotMatch("a", "xa", "a/a");
+    assertThat("*.tar.*")
+        .matches("a.tar.gz", "a.tar.tar.gz", ".tar.")
+        .doesNotMatch("a.tar", "a.targz");
+    assertThat("*/a*/*b").matches("x/a/b", "x/ab/ab", "/a/b").doesNotMatch("x/a/b/b", "x/ba/b");
+    assertThat("*a/b*c").matches("a/bc", "xa/bxc", "aa/bcc").doesNotMatch("a/b", "a/xbc", "a/a/bc");
+    assertThat("*?a*").matches("xa", "aa", "xxax").doesNotMatch("a", "ax");
+    assertThat("{*a*b,*c*}d").matches("abd", "xaxbd", "cd", "xcxd").doesNotMatch("ad", "a/bd", "d");
+  }
+
+  @Test
+  public void testMatching_multipleStarStars() {
+    assertThat("**a**b")
+        .matches("ab", "a/b", "x/a/y/b", "aab", "a/b/a/b")
+        .doesNotMatch("ba", "b/a", "a/b/a");
+    assertThat("**/a/**/b").matches("x/a/y/b", "x/a/a/y/b/b").doesNotMatch("a/b", "x/a/b", "/a/b");
+    assertThat("**a*b**c")
+        .matches("abc", "x/axb/y/c", "a/abc", "ab/abxc")
+        .doesNotMatch("a/bc", "a/b/c", "ab");
+    assertThat("**a*b").matches("ab", "x/ab", "a/ab", "aa/axb").doesNotMatch("a/b", "ab/a");
+    assertThat("***").matches("", "a", "a/b");
+    assertThat("****a").matches("a", "x/a", "/a").doesNotMatch("a/b");
+  }
+
+  @Test
   public void testMatching_brackets() {
     assertThat("[ab]").matches("a", "b").doesNotMatch("ab", "ba", "aa", "bb", "c", "", "/");
     assertThat("[a-d]")

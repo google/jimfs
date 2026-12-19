@@ -17,11 +17,15 @@
 package com.google.common.jimfs;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
+import com.google.common.base.Strings;
 import com.google.common.collect.ImmutableSet;
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.PathMatcher;
+import java.nio.file.Paths;
 import java.util.regex.Pattern;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -67,6 +71,39 @@ public class RegexGlobMatcherTest extends AbstractGlobMatcherTest {
     assertGlobRegexIs("[!-a-z]", "[[^/]&&[^-a-z]]");
     assertGlobRegexIs("{a,b,c}", "(a|b|c)");
     assertGlobRegexIs("{?oo,[A-Z]*,foo/**}", "([^/]oo|[[^/]&&[A-Z]][^/]*|foo/.*)");
+  }
+
+  @Test
+  public void testRegexTranslation_multipleWildcards() {
+    assertGlobRegexIs("*a*b", "(?>[^/]*?a)[^/]*b");
+    assertGlobRegexIs("*a*b*", "(?>[^/]*?a)(?>[^/]*?b)[^/]*");
+    assertGlobRegexIs("*a**", "(?>[^/]*?a).*");
+    assertGlobRegexIs("**a*b", ".*a[^/]*b");
+    assertGlobRegexIs("**a**b", "(?>.*?a).*b");
+    assertGlobRegexIs("**a*b**c", "(?>.*?a(?>[^/]*?b)).*c");
+    assertGlobRegexIs("*a**b*c", "(?>[^/]*?a).*b[^/]*c");
+    assertGlobRegexIs("*a{b,c}*d", "[^/]*a(b|c)[^/]*d");
+    assertGlobRegexIs("*a{*b*c,*d}*e", "[^/]*a((?>[^/]*?b)[^/]*c|[^/]*d)[^/]*e");
+    assertGlobRegexIs("**a{**b**c,**d}**e", ".*a((?>.*?b).*c|.*d).*e");
+    assertGlobRegexIs("***", ".*");
+    assertGlobRegexIs("****", ".*");
+  }
+
+  @Test
+  public void testMatching_manyWildcards() {
+    // These go straight to matcher() rather than through assertThat(), which would also run each
+    // glob against the default file system's matcher. The time these take to match doesn't grow
+    // rapidly with the number of wildcards, so they finish quickly.
+    String name = Strings.repeat("a", 64);
+    assertFalse(matcher(Strings.repeat("*a", 24) + "*b").matches(Paths.get(name + "X")));
+    assertTrue(matcher(Strings.repeat("*a", 24) + "*b").matches(Paths.get(name + "b")));
+
+    String path = Strings.repeat("a/", 64);
+    assertFalse(matcher(Strings.repeat("**a", 24) + "**b").matches(Paths.get(path + "X")));
+    assertTrue(matcher(Strings.repeat("**a", 24) + "**b").matches(Paths.get(path + "b")));
+
+    assertFalse(matcher(Strings.repeat("*", 50) + "b").matches(Paths.get(path + "X")));
+    assertTrue(matcher(Strings.repeat("*", 50) + "b").matches(Paths.get(path + "b")));
   }
 
   @Test

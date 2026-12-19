@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @author Colin Decker
  */
-final class Name {
+final class Name implements Comparable<Name> {
 
   /** The empty name. */
   static final Name EMPTY = new Name("", "");
@@ -87,6 +87,17 @@ final class Name {
   @Override
   public int hashCode() {
     return Util.smearHash(canonical.hashCode());
+  }
+
+  /**
+   * Compares this name with the given name by their canonical representations, which is consistent
+   * with {@link #equals}. Having this ordering lets a hash map that uses names as its keys stay
+   * fast when many of the names have the same hash code. To order names for other purposes, use
+   * {@link #displayComparator()} or {@link #canonicalComparator()}.
+   */
+  @Override
+  public int compareTo(Name other) {
+    return canonical.compareTo(other.canonical);
   }
 
   @Override
