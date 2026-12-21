@@ -747,6 +747,30 @@ public class RegularFileTest {
       assertBufferEquals("4567000000", 6, channel.buffer());
     }
 
+    public void testNonEmpty_transferTo_targetStopsAcceptingBytes() throws IOException {
+      fillContent("12345678");
+      assertEquals(0, file.transferTo(1, 7, nonBlockingChannel(0)));
+
+      ByteBufferChannel channel = nonBlockingChannel(3);
+      assertEquals(3, file.transferTo(1, 7, channel));
+      assertBufferEquals("234", channel.buffer());
+    }
+
+    private static ByteBufferChannel nonBlockingChannel(int capacity) {
+      return new ByteBufferChannel(capacity) {
+        private boolean stalled;
+
+        @Override
+        public int write(ByteBuffer src) throws IOException {
+          // Fail on a retry instead of hanging the test if transferTo spins.
+          assertFalse("write retried after returning zero", stalled);
+          int written = super.write(src);
+          stalled = written == 0;
+          return written;
+        }
+      };
+    }
+
     public void testNonEmpty_transferFrom_toStart_countEqualsSrcSize() throws IOException {
       fillContent("22222222");
       ByteBufferChannel channel = new ByteBufferChannel(buffer("11111"));

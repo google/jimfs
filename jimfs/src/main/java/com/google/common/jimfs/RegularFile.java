@@ -574,24 +574,20 @@ final class RegularFile extends File {
       long remaining = bytesToRead;
 
       int blockIndex = blockIndex(pos);
-      byte[] block = blocks[blockIndex];
       int off = offsetInBlock(pos);
 
-      ByteBuffer buf = ByteBuffer.wrap(block, off, length(off, remaining));
-      while (buf.hasRemaining()) {
-        remaining -= dest.write(buf);
-      }
-      Java8Compatibility.clear(buf);
-
       while (remaining > 0) {
-        int index = ++blockIndex;
-        block = blocks[index];
-
-        buf = ByteBuffer.wrap(block, 0, length(remaining));
+        ByteBuffer buf = ByteBuffer.wrap(blocks[blockIndex++], off, length(off, remaining));
         while (buf.hasRemaining()) {
-          remaining -= dest.write(buf);
+          int written = dest.write(buf);
+          if (written == 0) {
+            // A non-blocking target may have no space. Return progress instead of spinning.
+            return bytesToRead - remaining;
+          }
+          remaining -= written;
         }
         Java8Compatibility.clear(buf);
+        off = 0;
       }
     }
 
