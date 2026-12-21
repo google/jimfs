@@ -47,6 +47,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.FileLockInterruptionException;
 import java.nio.channels.NonReadableChannelException;
 import java.nio.channels.NonWritableChannelException;
+import java.nio.channels.WritableByteChannel;
 import java.nio.file.OpenOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
@@ -195,6 +196,48 @@ public class JimfsFileChannelTest {
     ByteBufferChannel writeChannel = new ByteBufferChannel(buffer("1234567890"));
     assertEquals(10, channel.transferTo(0, 100, writeChannel));
     assertEquals(0, channel.position());
+  }
+
+  @Test
+  public void testTransferTo_zeroByteWrite() throws IOException {
+    RegularFile file = regularFile(10);
+    FileChannel channel = channel(file, READ);
+
+    assertEquals(0, channel.transferTo(0, 10, failOnRetryZeroChannel()));
+    assertEquals(0, channel.position());
+  }
+
+  @Test
+  public void testTransferTo_zeroByteWrite_releasesReadLock() throws IOException {
+    RegularFile file = regularFile(10);
+    FileChannel channel = channel(file, READ);
+
+    channel.transferTo(0, 10, failOnRetryZeroChannel());
+    assertTrue("readLock should be released", file.writeLock().tryLock());
+    file.writeLock().unlock();
+  }
+
+  private static WritableByteChannel failOnRetryZeroChannel() {
+    return new WritableByteChannel() {
+      private boolean returnedZero = false;
+
+      @Override
+      public int write(ByteBuffer src) {
+        if (returnedZero) {
+          throw new AssertionError("write() retried after returning 0");
+        }
+        returnedZero = true;
+        return 0;
+      }
+
+      @Override
+      public boolean isOpen() {
+        return true;
+      }
+
+      @Override
+      public void close() {}
+    };
   }
 
   @Test

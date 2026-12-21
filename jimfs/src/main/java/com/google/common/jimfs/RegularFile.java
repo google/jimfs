@@ -569,33 +569,35 @@ final class RegularFile extends File {
    */
   public long transferTo(long pos, long count, WritableByteChannel dest) throws IOException {
     long bytesToRead = bytesToRead(pos, count);
+    if (bytesToRead <= 0) {
+      return 0;
+    }
 
-    if (bytesToRead > 0) {
-      long remaining = bytesToRead;
+    long remaining = bytesToRead;
 
-      int blockIndex = blockIndex(pos);
+    int blockIndex = blockIndex(pos);
+    int off = offsetInBlock(pos);
+
+    outer:
+    while (remaining > 0) {
       byte[] block = blocks[blockIndex];
-      int off = offsetInBlock(pos);
 
       ByteBuffer buf = ByteBuffer.wrap(block, off, length(off, remaining));
       while (buf.hasRemaining()) {
-        remaining -= dest.write(buf);
-      }
-      Java8Compatibility.clear(buf);
-
-      while (remaining > 0) {
-        int index = ++blockIndex;
-        block = blocks[index];
-
-        buf = ByteBuffer.wrap(block, 0, length(remaining));
-        while (buf.hasRemaining()) {
-          remaining -= dest.write(buf);
+        int written = dest.write(buf);
+        if (written < 1) {
+          // Stop if dest accepts 0 bytes (e.g. a non-blocking channel whose buffer is full) rather
+          // than spinning while holding this file's read lock.
+          break outer;
         }
-        Java8Compatibility.clear(buf);
+        remaining -= written;
       }
+
+      blockIndex++;
+      off = 0;
     }
 
-    return max(bytesToRead, 0); // don't return -1 for this method
+    return bytesToRead - remaining;
   }
 
   /** Gets the block at the given index, expanding to create the block if necessary. */

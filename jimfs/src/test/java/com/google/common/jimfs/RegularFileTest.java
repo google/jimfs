@@ -20,6 +20,7 @@ import static com.google.common.jimfs.TestUtils.buffer;
 import static com.google.common.jimfs.TestUtils.buffers;
 import static com.google.common.jimfs.TestUtils.bytes;
 import static com.google.common.primitives.Bytes.concat;
+import static com.google.common.primitives.Ints.min;
 import static org.junit.Assert.assertArrayEquals;
 
 import com.google.common.base.Predicate;
@@ -31,6 +32,7 @@ import java.io.IOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.ByteBuffer;
+import java.nio.channels.WritableByteChannel;
 import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
@@ -747,6 +749,66 @@ public class RegularFileTest {
       assertBufferEquals("4567000000", 6, channel.buffer());
     }
 
+    public void testNonEmpty_transferTo_fromEnd() throws IOException {
+      fillContent("123456");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(10);
+      assertEquals(0, file.transferTo(6, 4, channel));
+      assertEquals(0, channel.writeCalls());
+    }
+
+    public void testNonEmpty_transferTo_fromPastEnd() throws IOException {
+      fillContent("123456");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(10);
+      assertEquals(0, file.transferTo(10, 4, channel));
+      assertEquals(0, channel.writeCalls());
+    }
+
+    public void testNonEmpty_transferTo_zeroCount() throws IOException {
+      fillContent("123456");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(10);
+      assertEquals(0, file.transferTo(2, 0, channel));
+      assertEquals(0, channel.writeCalls());
+    }
+
+    public void testNonEmpty_transferTo_zeroByteWrite_initiallyFull() throws IOException {
+      fillContent("123456");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(0);
+      assertEquals(0, file.transferTo(0, 6, channel));
+      assertEquals(1, channel.writeCalls());
+    }
+
+    public void testNonEmpty_transferTo_zeroByteWrite_fromStartAfterPartialWrite()
+        throws IOException {
+      fillContent("123456");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(3);
+      assertEquals(3, file.transferTo(0, 6, channel));
+      assertBufferEquals("123", 0, channel.buffer());
+    }
+
+    public void testNonEmpty_transferTo_zeroByteWrite_afterPartialWrite() throws IOException {
+      fillContent("12345678");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(3);
+      assertEquals(3, file.transferTo(1, 6, channel));
+      assertBufferEquals("234", 0, channel.buffer());
+    }
+
+    public void testNonEmpty_transferTo_zeroByteWrite_midBlockAfterPartialWrites()
+        throws IOException {
+      fillContent("12345678");
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(4, 1);
+      assertEquals(4, file.transferTo(1, 6, channel));
+      assertBufferEquals("2345", 0, channel.buffer());
+    }
+
+    public void testNonEmpty_transferTo_zeroByteWrite_acrossMultipleBlocks() throws IOException {
+      byte[] data = TestUtils.preFilledBytes(9000);
+      file.write(0, data, 0, data.length);
+      FixedLimitWritableByteChannel channel = new FixedLimitWritableByteChannel(8500);
+      assertEquals(8500, file.transferTo(100, 8800, channel));
+      assertArrayEquals(Arrays.copyOfRange(data, 100, 8600), channel.buffer().array());
+      assertEquals(0, channel.buffer().remaining());
+    }
+
     public void testNonEmpty_transferFrom_toStart_countEqualsSrcSize() throws IOException {
       fillContent("22222222");
       ByteBufferChannel channel = new ByteBufferChannel(buffer("11111"));
@@ -899,5 +961,53 @@ public class RegularFileTest {
       int unused = actual.read(0, ByteBuffer.wrap(actualBytes));
       assertArrayEquals(expected, actualBytes);
     }
+  }
+
+  private static final class FixedLimitWritableByteChannel implements WritableByteChannel {
+    private final ByteBuffer buffer;
+    private final int maxBytesPerWrite;
+    private int writeCalls = 0;
+    private boolean returnedZero = false;
+
+    FixedLimitWritableByteChannel(int capacity) {
+      this(capacity, Integer.MAX_VALUE);
+    }
+
+    FixedLimitWritableByteChannel(int capacity, int maxBytesPerWrite) {
+      this.buffer = ByteBuffer.allocate(capacity);
+      this.maxBytesPerWrite = maxBytesPerWrite;
+    }
+
+    @Override
+    public int write(ByteBuffer src) {
+      writeCalls++;
+      if (returnedZero) {
+        throw new AssertionError("write() retried after returning 0");
+      }
+      int toWrite = min(src.remaining(), buffer.remaining(), maxBytesPerWrite);
+      for (int i = 0; i < toWrite; i++) {
+        buffer.put(src.get());
+      }
+      if (toWrite == 0) {
+        returnedZero = true;
+      }
+      return toWrite;
+    }
+
+    int writeCalls() {
+      return writeCalls;
+    }
+
+    ByteBuffer buffer() {
+      return buffer;
+    }
+
+    @Override
+    public boolean isOpen() {
+      return true;
+    }
+
+    @Override
+    public void close() {}
   }
 }
