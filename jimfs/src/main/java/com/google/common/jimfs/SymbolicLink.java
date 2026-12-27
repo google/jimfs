@@ -45,7 +45,7 @@ final class SymbolicLink extends File {
   }
 
   @Override
-  File copyWithoutContent(int id, FileTime creationTime) {
+  File copyWithoutContent(int id, FileTime creationTime, HeapDisk disk) {
     return SymbolicLink.create(id, creationTime, target);
   }
 }

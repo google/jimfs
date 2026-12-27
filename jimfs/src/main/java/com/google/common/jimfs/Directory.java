@@ -61,7 +61,7 @@ final class Directory extends File implements Iterable<DirectoryEntry> {
    * this directory.
    */
   @Override
-  Directory copyWithoutContent(int id, FileTime creationTime) {
+  Directory copyWithoutContent(int id, FileTime creationTime, HeapDisk disk) {
     return Directory.create(id, creationTime);
   }
 

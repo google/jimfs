@@ -137,6 +137,29 @@ final class HeapDisk {
     allocatedBlockCount = newAllocatedBlockCount;
   }
 
+  /**
+   * Reserves space for the given number of blocks. They count as allocated from now on, but aren't
+   * created until they're added to a file with {@link #allocateReserved}.
+   */
+  public synchronized void reserve(int count) throws IOException {
+    int newAllocatedBlockCount = allocatedBlockCount + count;
+    if (newAllocatedBlockCount > maxBlockCount) {
+      throw new IOException("out of disk space");
+    }
+
+    allocatedBlockCount = newAllocatedBlockCount;
+  }
+
+  /**
+   * Allocates the given number of blocks, for which space has been {@linkplain #reserve reserved},
+   * and adds them to the given file.
+   */
+  public synchronized void allocateReserved(RegularFile file, int count) throws IOException {
+    // this can't run out of space, since it takes back what was reserved
+    allocatedBlockCount -= count;
+    allocate(file, count);
+  }
+
   /** Frees all blocks in the given file. */
   public void free(RegularFile file) {
     free(file, file.blockCount());

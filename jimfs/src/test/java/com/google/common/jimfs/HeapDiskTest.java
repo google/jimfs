@@ -220,4 +220,22 @@ public class HeapDiskTest {
 
     assertThat(blocks2.blockCount()).isEqualTo(0);
   }
+
+  @Test
+  public void testReserve() throws IOException {
+    HeapDisk disk = new HeapDisk(4, 10, 0);
+
+    disk.reserve(6);
+
+    assertThat(disk.getUnallocatedSpace()).isEqualTo(16);
+    assertThrows(IOException.class, () -> disk.allocate(blocks, 5));
+    assertThrows(IOException.class, () -> disk.reserve(5));
+    assertThat(disk.getUnallocatedSpace()).isEqualTo(16);
+
+    disk.allocate(blocks, 4);
+    disk.allocateReserved(blocks, 6);
+
+    assertThat(blocks.blockCount()).isEqualTo(10);
+    assertThat(disk.getUnallocatedSpace()).isEqualTo(0);
+  }
 }

@@ -399,7 +399,7 @@ public class RegularFileTest {
     }
 
     public void testEmpty_copy() throws IOException {
-      RegularFile copy = file.copyWithoutContent(1, fileTimeSource.now());
+      RegularFile copy = copy(file, configuration.disk);
       assertContentEquals("", copy);
     }
 
@@ -882,18 +882,38 @@ public class RegularFileTest {
 
     public void testNonEmpty_copy() throws IOException {
       fillContent("123456");
-      RegularFile copy = file.copyWithoutContent(1, fileTimeSource.now());
-      file.copyContentTo(copy);
+      RegularFile copy = copy(file, configuration.disk);
       assertContentEquals("123456", copy);
     }
 
     public void testNonEmpty_copy_multipleTimes() throws IOException {
       fillContent("123456");
-      RegularFile copy = file.copyWithoutContent(1, fileTimeSource.now());
-      file.copyContentTo(copy);
-      RegularFile copy2 = copy.copyWithoutContent(2, fileTimeSource.now());
-      copy.copyContentTo(copy2);
+      RegularFile copy = copy(file, configuration.disk);
+      RegularFile copy2 = copy(copy, configuration.disk);
       assertContentEquals("123456", copy);
+      assertContentEquals("123456", copy2);
+    }
+
+    public void testNonEmpty_copy_toDifferentDisk() throws IOException {
+      fillContent("123456");
+      for (int blockSize : BLOCK_SIZES) {
+        long unallocatedSpace = configuration.disk.getUnallocatedSpace();
+        HeapDisk otherDisk = new HeapDisk(blockSize, 10, 0);
+
+        RegularFile copy = copy(file, otherDisk);
+
+        assertContentEquals("123456", copy);
+        assertEquals(unallocatedSpace, configuration.disk.getUnallocatedSpace());
+        int blocksNeeded = blockSize == 2 ? 3 : 1;
+        assertEquals((10 - blocksNeeded) * blockSize, otherDisk.getUnallocatedSpace());
+      }
+    }
+
+    private RegularFile copy(RegularFile file, HeapDisk disk) throws IOException {
+      RegularFile copy = file.copyWithoutContent(1, fileTimeSource.now(), disk);
+      file.reserveSpaceForContent(copy);
+      file.copyContentTo(copy);
+      return copy;
     }
 
     public void testNonEmpty_truncate_toZero() throws IOException {
