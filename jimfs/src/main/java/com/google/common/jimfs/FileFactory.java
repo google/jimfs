@@ -71,7 +71,7 @@ final class FileFactory {
 
   /** Creates and returns a copy of the given file. */
   public File copyWithoutContent(File file) throws IOException {
-    return file.copyWithoutContent(nextFileId(), fileTimeSource.now());
+    return file.copyWithoutContent(nextFileId(), fileTimeSource.now(), disk);
   }
 
   // suppliers to act as file creation callbacks

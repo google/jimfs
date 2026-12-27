@@ -83,15 +83,26 @@ public abstract class File {
   }
 
   /**
-   * Creates a new file of the same type as this file with the given ID and creation time. Does not
-   * copy the content of this file unless the cost of copying the content is minimal. This is
-   * because this method is called with a hold on the file system's lock.
+   * Creates a new file of the same type as this file with the given ID and creation time. If the
+   * file needs a disk for its content, it uses the given disk, which may not be the one this file
+   * uses. Does not copy the content of this file unless the cost of copying the content is minimal.
+   * This is because this method is called with a hold on the file system's lock.
    */
-  abstract File copyWithoutContent(int id, FileTime creationTime);
+  abstract File copyWithoutContent(int id, FileTime creationTime, HeapDisk disk);
+
+  /**
+   * Reserves the disk space that the given file needs for a copy of the content of this file. The
+   * given file must be the same type of file as this file and should have no content. Does nothing
+   * by default.
+   *
+   * @throws IOException if there isn't enough disk space
+   */
+  void reserveSpaceForContent(File file) throws IOException {}
 
   /**
    * Copies the content of this file to the given file. The given file must be the same type of file
-   * as this file and should have no content.
+   * as this file and should have no content, and {@link #reserveSpaceForContent} must have been
+   * called for it.
    *
    * <p>This method is used for copying the content of a file after copying the file itself. Does
    * nothing by default.

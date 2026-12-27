@@ -91,6 +91,9 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Iterator;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.regex.PatternSyntaxException;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -1655,6 +1658,83 @@ public class JimfsUnixLikeFileSystemTest extends AbstractJimfsIntegrationTest {
   }
 
   @Test
+  public void testCopy_toDifferentFileSystem_usesSpaceOfTargetFileSystem() throws IOException {
+    try (FileSystem source = newFileSystem(4, 40);
+        FileSystem target = newFileSystem(8, 80)) {
+      byte[] bytes = preFilledBytes(30);
+      Files.write(source.getPath("/foo"), bytes);
+      assertThat(unallocatedSpace(source)).isEqualTo(8);
+
+      // there isn't enough space for another copy in the source file system
+      Files.copy(source.getPath("/foo"), target.getPath("/foo"));
+
+      assertThatPath(target.getPath("/foo")).containsBytes(bytes);
+      assertThat(unallocatedSpace(source)).isEqualTo(8);
+      assertThat(unallocatedSpace(target)).isEqualTo(48);
+    }
+  }
+
+  @Test
+  public void testCopy_notEnoughSpace() throws IOException {
+    try (FileSystem fs2 = newFileSystem(4, 44)) {
+      Path foo = fs2.getPath("/foo");
+      Path bar = fs2.getPath("/bar");
+
+      // 21 bytes need 6 blocks, which leaves 5 of the 11 blocks for the copy
+      Files.write(foo, preFilledBytes(21));
+      assertThrows(IOException.class, () -> Files.copy(foo, bar));
+
+      assertThatPath(bar).doesNotExist();
+      assertThatPath(foo).containsBytes(preFilledBytes(21));
+      assertThat(unallocatedSpace(fs2)).isEqualTo(20);
+
+      // foo must still be writable, and a copy that fits must still be possible
+      Files.write(foo, preFilledBytes(20));
+      Files.copy(foo, bar);
+
+      assertThatPath(bar).containsBytes(preFilledBytes(20));
+      assertThat(unallocatedSpace(fs2)).isEqualTo(4);
+    }
+  }
+
+  @Test
+  public void testCopy_copyDeletedWhileContentIsCopied() throws Exception {
+    // the blocks are small so that copying the content takes much longer than deleting the copy
+    try (FileSystem fs2 = newFileSystem(16, 10_000_000)) {
+      Path foo = fs2.getPath("/foo");
+      Path bar = fs2.getPath("/bar");
+      Files.write(foo, new byte[4_000_000]);
+
+      ExecutorService executor = Executors.newSingleThreadExecutor();
+      try {
+        Future<?> deletion =
+            executor.submit(
+                () -> {
+                  while (!Files.deleteIfExists(bar) && !Thread.interrupted()) {}
+                  return null;
+                });
+        Files.copy(foo, bar);
+        deletion.get();
+      } finally {
+        executor.shutdownNow();
+      }
+
+      assertThatPath(bar).doesNotExist();
+      assertThat(unallocatedSpace(fs2)).isEqualTo(6_000_000);
+    }
+  }
+
+  /** Creates a file system with the given block size and total size in bytes. */
+  private static FileSystem newFileSystem(int blockSize, long maxSize) {
+    return Jimfs.newFileSystem(
+        UNIX_CONFIGURATION.toBuilder().setBlockSize(blockSize).setMaxSize(maxSize).build());
+  }
+
+  private static long unallocatedSpace(FileSystem fs) throws IOException {
+    return Files.getFileStore(fs.getPath("/")).getUnallocatedSpace();
+  }
+
+  @Test
   public void testMove() throws IOException {
     byte[] bytes = preFilledBytes(100);
     Files.write(path("/foo"), bytes);
@@ -1817,6 +1897,37 @@ public class JimfsUnixLikeFileSystemTest extends AbstractJimfsIntegrationTest {
           .is(FileTime.fromMillis(2))
           .and()
           .containsBytes(bytes); // do this last; it updates the access time
+    }
+  }
+
+  @Test
+  public void testMove_toDifferentFileSystem_freesSpaceOfSourceFileSystem() throws IOException {
+    try (FileSystem source = newFileSystem(4, 40);
+        FileSystem target = newFileSystem(8, 80)) {
+      byte[] bytes = preFilledBytes(30);
+      Files.write(source.getPath("/foo"), bytes);
+
+      Files.move(source.getPath("/foo"), target.getPath("/foo"));
+
+      assertThatPath(target.getPath("/foo")).containsBytes(bytes);
+      assertThat(unallocatedSpace(source)).isEqualTo(40);
+      assertThat(unallocatedSpace(target)).isEqualTo(48);
+    }
+  }
+
+  @Test
+  public void testMove_toDifferentFileSystem_notEnoughSpace() throws IOException {
+    try (FileSystem source = newFileSystem(8, 80);
+        FileSystem target = newFileSystem(4, 40)) {
+      byte[] bytes = preFilledBytes(50);
+      Files.write(source.getPath("/foo"), bytes);
+
+      assertThrows(
+          IOException.class, () -> Files.move(source.getPath("/foo"), target.getPath("/foo")));
+
+      assertThatPath(source.getPath("/foo")).containsBytes(bytes);
+      assertThatPath(target.getPath("/foo")).doesNotExist();
+      assertThat(unallocatedSpace(target)).isEqualTo(40);
     }
   }
 

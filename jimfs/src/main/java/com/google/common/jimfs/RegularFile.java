@@ -20,7 +20,6 @@ import static com.google.common.base.Preconditions.checkArgument;
 import static com.google.common.base.Preconditions.checkNotNull;
 import static com.google.common.jimfs.Util.clear;
 import static com.google.common.jimfs.Util.nextPowerOf2;
-import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import com.google.common.annotations.VisibleForTesting;
@@ -160,20 +159,24 @@ final class RegularFile extends File {
   }
 
   @Override
-  RegularFile copyWithoutContent(int id, FileTime creationTime) {
-    byte[][] copyBlocks = new byte[max(blockCount * 2, 32)][];
-    return new RegularFile(id, creationTime, disk, copyBlocks, 0, size);
+  RegularFile copyWithoutContent(int id, FileTime creationTime, HeapDisk disk) {
+    return create(id, creationTime, disk);
+  }
+
+  @Override
+  void reserveSpaceForContent(File file) throws IOException {
+    RegularFile copy = (RegularFile) file;
+    copy.disk.reserve(copy.blockCountFor(size));
   }
 
   @Override
   void copyContentTo(File file) throws IOException {
     RegularFile copy = (RegularFile) file;
-    disk.allocate(copy, blockCount);
+    copy.disk.allocateReserved(copy, copy.blockCountFor(size));
 
-    for (int i = 0; i < blockCount; i++) {
-      byte[] block = blocks[i];
-      byte[] copyBlock = copy.blocks[i];
-      System.arraycopy(block, 0, copyBlock, 0, block.length);
+    // the copy may be on a different disk, whose blocks may have a different size
+    for (long pos = 0; pos < size; pos += disk.blockSize()) {
+      copy.write(pos, blocks[blockIndex(pos)], 0, length(size - pos));
     }
   }
 
@@ -608,6 +611,11 @@ final class RegularFile extends File {
     }
 
     return blocks[index];
+  }
+
+  /** Returns the number of blocks this file needs to store the given number of bytes. */
+  private int blockCountFor(long size) {
+    return size == 0 ? 0 : blockIndex(size - 1) + 1;
   }
 
   private int blockIndex(long position) {

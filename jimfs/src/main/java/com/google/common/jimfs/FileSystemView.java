@@ -578,15 +578,25 @@ final class FileSystemView {
 
         // Copy the file, but don't copy its content while we're holding the file store locks.
         copyFile = destView.store.copyWithoutContent(sourceFile, attributeCopyOption);
-        destParent.link(dest.name(), copyFile);
-        destParent.setLastModifiedTime(now());
 
         // In order for the copy to be atomic (not strictly necessary, but seems preferable since
         // we can) lock both source and copy files before leaving the file store locks. This
         // ensures that users cannot observe the copy's content until the content has been copied.
         // This also marks the source file as opened, preventing its content from being deleted
-        // until after it's copied if the source file itself is deleted in the next step.
+        // until after it's copied if the source file itself is deleted below.
         lockSourceAndCopy(sourceFile, copyFile);
+
+        // Reserve the space for the content now, so that if there isn't enough, this fails before
+        // the copy is visible and, for a move, before the source file is deleted.
+        try {
+          sourceFile.reserveSpaceForContent(copyFile);
+        } catch (IOException e) {
+          unlockSourceAndCopy(sourceFile, copyFile);
+          throw e;
+        }
+
+        destParent.link(dest.name(), copyFile);
+        destParent.setLastModifiedTime(now());
 
         if (move) {
           // It should not be possible for delete to throw an exception here, because we already
@@ -668,11 +678,12 @@ final class FileSystemView {
   }
 
   /**
-   * Locks source and copy files before copying content. Also marks the source file as opened so
-   * that its content won't be deleted until after the copy if it is deleted.
+   * Locks source and copy files before copying content. Also marks both files as opened so that
+   * their content won't be deleted until after the copy if they are deleted.
    */
   private void lockSourceAndCopy(File sourceFile, File copyFile) {
     sourceFile.opened();
+    copyFile.opened();
     ReadWriteLock sourceLock = sourceFile.contentLock();
     if (sourceLock != null) {
       sourceLock.readLock().lock();
@@ -684,8 +695,8 @@ final class FileSystemView {
   }
 
   /**
-   * Unlocks source and copy files after copying content. Also closes the source file so its content
-   * can be deleted if it was deleted.
+   * Unlocks source and copy files after copying content. Also closes both files so their content
+   * can be deleted if they were deleted.
    */
   private void unlockSourceAndCopy(File sourceFile, File copyFile) {
     ReadWriteLock sourceLock = sourceFile.contentLock();
@@ -696,6 +707,7 @@ final class FileSystemView {
     if (copyLock != null) {
       copyLock.writeLock().unlock();
     }
+    copyFile.closed();
     sourceFile.closed();
   }
 
