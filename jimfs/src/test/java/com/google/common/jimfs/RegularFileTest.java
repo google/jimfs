@@ -22,6 +22,7 @@ import static com.google.common.jimfs.TestUtils.bytes;
 import static com.google.common.primitives.Bytes.concat;
 import static com.google.common.primitives.Ints.min;
 import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertThrows;
 
 import com.google.common.base.Predicate;
 import com.google.common.collect.FluentIterable;
@@ -319,6 +320,10 @@ public class RegularFileTest {
     public void testEmpty_write_noBytesBuffers_atNonZeroPosition() throws IOException {
       file.write(5, ImmutableList.of(buffer(""), buffer(""), buffer("")));
       assertContentEquals(bytes("00000"), file);
+    }
+
+    public void testEmpty_write_beyondMaximumDiskSize() {
+      assertWritesBeyondMaximumDiskSizeFail("");
     }
 
     public void testEmpty_transferFrom_fromStart_countEqualsSrcSize() throws IOException {
@@ -707,6 +712,34 @@ public class RegularFileTest {
       fillContent("222222");
       assertEquals(4, file.write(10, buffers("11", "33")));
       assertContentEquals("22222200001133", file);
+    }
+
+    public void testNonEmpty_write_beyondMaximumDiskSize() throws IOException {
+      fillContent("123456");
+      assertWritesBeyondMaximumDiskSizeFail("123456");
+    }
+
+    private void assertWritesBeyondMaximumDiskSizeFail(String expectedContent) {
+      HeapDisk disk = configuration.disk;
+      long unallocatedSpace = disk.getUnallocatedSpace();
+
+      // the first position that doesn't fit on a disk with the maximum number of blocks, positions
+      // whose block index doesn't fit in an int, and the maximum position
+      long[] positions = {
+        Integer.MAX_VALUE * (long) disk.blockSize(),
+        (1L << 31) * disk.blockSize(),
+        (1L << 32) * disk.blockSize(),
+        Long.MAX_VALUE
+      };
+      for (long pos : positions) {
+        assertThrows(IOException.class, () -> file.write(pos, (byte) 1));
+        assertThrows(IOException.class, () -> file.write(pos, bytes("111"), 0, 3));
+        assertThrows(IOException.class, () -> file.write(pos, buffer("111")));
+        assertThrows(IOException.class, () -> file.write(pos, buffers("111", "222")));
+
+        assertContentEquals(expectedContent, file);
+        assertEquals(unallocatedSpace, disk.getUnallocatedSpace());
+      }
     }
 
     public void testNonEmpty_write_overwrite_sameLength() throws IOException {

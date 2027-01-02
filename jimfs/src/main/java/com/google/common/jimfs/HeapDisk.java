@@ -22,6 +22,7 @@ import static java.lang.Math.min;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.math.LongMath;
+import com.google.common.primitives.Ints;
 import java.io.IOException;
 import java.math.RoundingMode;
 
@@ -79,9 +80,12 @@ final class HeapDisk {
     this.blockCache = createBlockCache(maxCachedBlockCount);
   }
 
-  /** Returns the nearest multiple of {@code blockSize} that is <= {@code size}. */
+  /**
+   * Returns the number of blocks of {@code blockSize} bytes that fit in {@code size} bytes, up to a
+   * maximum of {@link Integer#MAX_VALUE}.
+   */
   private static int toBlockCount(long size, int blockSize) {
-    return (int) LongMath.divide(size, blockSize, RoundingMode.FLOOR);
+    return Ints.saturatedCast(LongMath.divide(size, blockSize, RoundingMode.FLOOR));
   }
 
   private RegularFile createBlockCache(int maxCachedBlockCount) {
@@ -117,24 +121,28 @@ final class HeapDisk {
     return (maxBlockCount - allocatedBlockCount) * (long) blockSize;
   }
 
-  /** Allocates the given number of blocks and adds them to the given file. */
-  public synchronized void allocate(RegularFile file, int count) throws IOException {
-    int newAllocatedBlockCount = allocatedBlockCount + count;
-    if (newAllocatedBlockCount > maxBlockCount) {
+  /**
+   * Allocates the given number of blocks and adds them to the given file.
+   *
+   * @throws IOException if there isn't enough disk space, in which case no blocks are allocated
+   */
+  public synchronized void allocate(RegularFile file, long count) throws IOException {
+    if (count > maxBlockCount - allocatedBlockCount) {
       throw new IOException("out of disk space");
     }
 
-    int newBlocksNeeded = max(count - blockCache.blockCount(), 0);
+    int blocksNeeded = (int) count; // can't overflow since count <= maxBlockCount
+    int newBlocksNeeded = max(blocksNeeded - blockCache.blockCount(), 0);
 
     for (int i = 0; i < newBlocksNeeded; i++) {
       file.addBlock(new byte[blockSize]);
     }
 
-    if (newBlocksNeeded != count) {
-      blockCache.transferBlocksTo(file, count - newBlocksNeeded);
+    if (newBlocksNeeded != blocksNeeded) {
+      blockCache.transferBlocksTo(file, blocksNeeded - newBlocksNeeded);
     }
 
-    allocatedBlockCount = newAllocatedBlockCount;
+    allocatedBlockCount += blocksNeeded;
   }
 
   /** Frees all blocks in the given file. */
