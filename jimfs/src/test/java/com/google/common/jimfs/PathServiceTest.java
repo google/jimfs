@@ -157,8 +157,8 @@ public class PathServiceTest {
     JimfsPath path2 = new JimfsPath(pathService, null, ImmutableList.of(Name.create("b", "y")));
     JimfsPath path3 = new JimfsPath(pathService, null, ImmutableList.of(Name.create("c", "x")));
 
-    assertThat(pathService.compare(path1, path2)).isEqualTo(-1);
-    assertThat(pathService.compare(path2, path3)).isEqualTo(-1);
+    assertThat(pathService.compare(path1, path2)).isLessThan(0);
+    assertThat(pathService.compare(path2, path3)).isLessThan(0);
   }
 
   @Test
@@ -169,8 +169,8 @@ public class PathServiceTest {
     JimfsPath path2 = new JimfsPath(pathService, null, ImmutableList.of(Name.create("b", "y")));
     JimfsPath path3 = new JimfsPath(pathService, null, ImmutableList.of(Name.create("c", "x")));
 
-    assertThat(pathService.compare(path1, path2)).isEqualTo(1);
-    assertThat(pathService.compare(path2, path3)).isEqualTo(1);
+    assertThat(pathService.compare(path1, path2)).isGreaterThan(0);
+    assertThat(pathService.compare(path2, path3)).isGreaterThan(0);
   }
 
   @Test
