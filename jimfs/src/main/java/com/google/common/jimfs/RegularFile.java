@@ -24,6 +24,7 @@ import static java.lang.Math.max;
 import static java.lang.Math.min;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.math.LongMath;
 import com.google.errorprone.annotations.CanIgnoreReturnValue;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -247,14 +248,16 @@ final class RegularFile extends File {
 
   /** Prepares for a write of len bytes starting at position pos. */
   private void prepareForWrite(long pos, long len) throws IOException {
-    long end = pos + len;
+    // if this saturates, the end is still far beyond the maximum size of any disk
+    long end = LongMath.saturatedAdd(pos, len);
 
     // allocate any additional blocks needed
     int lastBlockIndex = blockCount - 1;
-    int endBlockIndex = blockIndex(end - 1);
+    // not blockIndex(end - 1), since the index may not fit in an int until we know there's space
+    long endBlockIndex = (end - 1) / disk.blockSize();
 
     if (endBlockIndex > lastBlockIndex) {
-      int additionalBlocksNeeded = endBlockIndex - lastBlockIndex;
+      long additionalBlocksNeeded = endBlockIndex - lastBlockIndex;
       disk.allocate(this, additionalBlocksNeeded);
     }
 
@@ -610,6 +613,10 @@ final class RegularFile extends File {
     return blocks[index];
   }
 
+  /**
+   * Returns the index of the block containing the given position. The position must not be greater
+   * than the size of the disk, which ensures that the index fits in an int.
+   */
   private int blockIndex(long position) {
     return (int) (position / disk.blockSize());
   }

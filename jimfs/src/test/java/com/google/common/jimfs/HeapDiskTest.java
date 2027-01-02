@@ -73,6 +73,24 @@ public class HeapDiskTest {
   }
 
   @Test
+  public void testInitialSettings_fromConfiguration_moreBlocksThanMaxInt() {
+    // 1L << 45 bytes is 1L << 32 blocks, which is 0 when cast to an int
+    for (long size : new long[] {1L << 44, 1L << 45, Long.MAX_VALUE}) {
+      Configuration config =
+          Configuration.unix().toBuilder()
+              .setBlockSize(8192)
+              .setMaxSize(size)
+              .setMaxCacheSize(size)
+              .build();
+
+      HeapDisk disk = new HeapDisk(config);
+
+      assertThat(disk.getTotalSpace()).isEqualTo(Integer.MAX_VALUE * 8192L);
+      assertThat(disk.getUnallocatedSpace()).isEqualTo(Integer.MAX_VALUE * 8192L);
+    }
+  }
+
+  @Test
   public void testAllocate() throws IOException {
     HeapDisk disk = new HeapDisk(4, 10, 0);
 
@@ -219,5 +237,18 @@ public class HeapDiskTest {
     assertThrows(IOException.class, () -> disk.allocate(blocks2, 5));
 
     assertThat(blocks2.blockCount()).isEqualTo(0);
+  }
+
+  @Test
+  public void testFullDisk_hugeBlockCountRequested() throws IOException {
+    HeapDisk disk = new HeapDisk(4, 10, 4);
+    disk.allocate(blocks, 6);
+
+    for (long count : new long[] {Integer.MAX_VALUE, 1L << 31, 1L << 32, Long.MAX_VALUE}) {
+      assertThrows(IOException.class, () -> disk.allocate(blocks, count));
+
+      assertThat(blocks.blockCount()).isEqualTo(6);
+      assertThat(disk.getUnallocatedSpace()).isEqualTo(16);
+    }
   }
 }

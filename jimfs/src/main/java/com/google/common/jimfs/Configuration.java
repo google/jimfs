@@ -479,7 +479,7 @@ public final class Configuration {
      * size determines the maximum number of blocks that can be allocated to regular files, so it
      * should generally be a multiple of the {@linkplain #setBlockSize(int) block size}. The actual
      * maximum size will be the nearest multiple of the block size that is less than or equal to the
-     * given size.
+     * given size, up to a limit of {@link Integer#MAX_VALUE} blocks.
      *
      * <p><b>Note:</b> The in-memory file storage will not be eagerly initialized to this size, so
      * it won't use more memory than is needed for the files you create. Also note that in addition
